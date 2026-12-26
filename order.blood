@@ -1,0 +1,30 @@
+namespace ticket_race
+
+pub const PAYMENT_WINDOW_SECONDS: u64 = 600
+
+@derive(Copy, Eq, Show)
+pub struct Order { pub placed_ns: u64 }
+
+@derive(Copy, Eq, Show)
+pub struct PaymentExpired { pub elapsed_seconds: u64 }
+
+pub fn Order.place() -> Order needs { std.sys.Clock } {
+    Order { placed_ns: std.sys.Clock.now() }
+}
+
+/// Accepts payment up to and including the end of the window.
+pub fn Order.pay(o: Order) needs { std.sys.Clock } fails { PaymentExpired } {
+    let elapsed_seconds = (std.sys.Clock.now() - o.placed_ns) / 1000000000
+    if elapsed_seconds > PAYMENT_WINDOW_SECONDS { fail PaymentExpired { elapsed_seconds } }
+}
+
+/// Places an order, pays for it at once and describes the result.
+pub fn checkout() -> str needs { std.sys.Clock } {
+    let o = Order.place()
+    try {
+        o.pay()?
+        "paid within the ${PAYMENT_WINDOW_SECONDS}s window\n"
+    } catch {
+        PaymentExpired { elapsed_seconds } => "expired after ${elapsed_seconds}s\n",
+    }
+}

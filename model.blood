@@ -1,0 +1,118 @@
+/// Two buyers racing for the same stock, as a finite model that `verify` can explore in full.
+namespace ticket_race
+
+pub const BUYERS: u64 = 2
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Buyer { Alice, Bob }
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Phase { Idle, Viewed { left: u64 }, Served, Rejected }
+
+@derive(Copy, Eq, Hash, Show)
+pub struct State { pub office: BoxOffice, pub alice: Phase, pub bob: Phase }
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Action { View { buyer: Buyer }, Buy { buyer: Buyer } }
+
+@derive(Copy, Eq, Show)
+pub enum Strategy { Stale, Checked }
+
+@derive(Copy)
+pub struct Race { pub strategy: Strategy, pub stock: u64 }
+
+pub fn Buyer.name(b: Buyer) -> str {
+    match b { .Alice => "Alice", .Bob => "Bob" }
+}
+
+pub fn State.start(stock: u64) -> State {
+    State { office: BoxOffice.new(stock), alice: .Idle, bob: .Idle }
+}
+
+pub fn State.phase(s: State, buyer: Buyer) -> Phase {
+    match buyer { .Alice => s.alice, .Bob => s.bob }
+}
+
+pub fn State.is_done(s: State) -> bool {
+    s.alice is .Served | .Rejected && s.bob is .Served | .Rejected
+}
+
+priv fn State.with_phase(s: State, buyer: Buyer, phase: Phase) -> State {
+    match buyer {
+        .Alice => State { alice: phase, ..s },
+        .Bob => State { bob: phase, ..s },
+    }
+}
+
+priv fn sell(strategy: Strategy, mut office: BoxOffice, seen: u64) fails { SoldOut } {
+    match strategy {
+        .Stale => office.sell_stale(seen)?,
+        .Checked => office.sell_checked()?,
+    }
+}
+
+impl verify.Model<State, Action> for Race {
+    fn init(m: Self, mut out: Vec<State>) {
+        out.push(State.start(m.stock))
+    }
+
+    fn actions(_m: Self, s: State, mut out: Vec<Action>) {
+        for buyer in [Buyer.Alice, Buyer.Bob] {
+            match s.phase(buyer) {
+                .Idle => out.push(.View { buyer }),
+                .Viewed { .. } => out.push(.Buy { buyer }),
+                .Served | .Rejected => {},
+            }
+        }
+    }
+
+    fn step(m: Self, s: State, a: Action) -> Option<State> {
+        match a {
+            .View { buyer } => {
+                if s.phase(buyer) is .Idle {
+                    .Some(s.with_phase(buyer, .Viewed { left: s.office.left }))
+                } else {
+                    .None
+                }
+            },
+            .Buy { buyer } => {
+                let .Viewed { left: seen } = s.phase(buyer) else { return .None }
+                let office = s.office
+                let phase: Phase = try {
+                    sell(m.strategy, mut office, seen)?
+                    .Served
+                } catch {
+                    SoldOut {} => .Rejected,
+                }
+                .Some(State { office, ..s.with_phase(buyer, phase) })
+            },
+        }
+    }
+
+    fn check(m: Self, s: State, mut broken: Vec<verify.FailureId>) {
+        if s.office.sold > m.stock {
+            broken.push(verify.FailureId.invariant("stock", .Custom("oversold")))
+        }
+        if s.office.left + s.office.sold != m.stock {
+            broken.push(verify.FailureId.invariant("stock", .Custom("miscounted")))
+        }
+        // Without this, an office that rejects everyone would pass.
+        if s.is_done() && s.office.sold < std.num.min(m.stock, BUYERS) {
+            broken.push(verify.FailureId.invariant("stock", .Custom("undersold")))
+        }
+    }
+}
+
+pub fn Race.explore(m: Race) -> verify.Proof<Action> {
+    verify.spec<Race, State, Action>(m).try_explore(.{ name: "race" }).verdict
+}
+
+/// The state after `steps`, or `.None` if one of them is not possible.
+pub fn Race.replay(m: Race, steps: [Action]) -> Option<State> {
+    let s = State.start(m.stock)
+    for a in steps {
+        let .Some(next) = verify.Model.step(m, s, a) else { return .None }
+        s = next
+    }
+    .Some(s)
+}

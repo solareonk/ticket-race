@@ -1,0 +1,51 @@
+namespace ticket_race
+
+test "stale: one ticket is sold twice" {
+    let m = Race { strategy: .Stale, stock: 1 }
+    let proof = m.explore()
+    verify.breaks("sell_stale", proof, op: .Some("stock"), kind: .Some(.Custom("oversold"))).assert_caught()
+    let .Violated { witness: .Trace { steps, .. }, .. } = proof else { assert false; return }
+    let .Some(end) = m.replay(steps) else { assert false; return }
+    assert end.office.sold == 2
+    assert end.alice is .Served && end.bob is .Served
+}
+
+test "stale: two tickets are sold but one still shows as left" {
+    let m = Race { strategy: .Stale, stock: 2 }
+    let proof = m.explore()
+    verify.breaks("sell_stale", proof, op: .Some("stock"), kind: .Some(.Custom("miscounted"))).assert_caught()
+    let .Violated { witness: .Trace { steps, .. }, .. } = proof else { assert false; return }
+    let .Some(end) = m.replay(steps) else { assert false; return }
+    assert end.office == BoxOffice { left: 1, sold: 2 }
+}
+
+test "stale: buyers who take turns never trigger the bug" {
+    let m = Race { strategy: .Stale, stock: 1 }
+    let turns: Vec<Action> = [
+        .View { buyer: .Alice }, .Buy { buyer: .Alice },
+        .View { buyer: .Bob }, .Buy { buyer: .Bob },
+    ]
+    let .Some(end) = m.replay(turns) else { assert false; return }
+    assert end.office.sold == 1
+    assert end.alice is .Served && end.bob is .Rejected
+}
+
+test "checked: every reachable state is valid" {
+    let spec = verify.spec<Race, State, Action>(Race { strategy: .Checked, stock: 1 })
+    let space = spec.explore(.{ name: "race" })
+    // By hand: 1 start, 2 with one view, 1 with both views, 8 after the sale.
+    assert space.states_len() == 12
+}
+
+test "checked: holds for a stock of 0 to 3" {
+    for stock in 0..4 {
+        Race { strategy: .Checked, stock }.explore().assert_proved()
+    }
+}
+
+test "report shows the failing trace and the pass" {
+    let stale = report(Race { strategy: .Stale, stock: 1 })
+    assert stale.starts_with("FAIL  oversold\n")
+    assert stale.contains("(sold 2, left 0)")
+    assert report(Race { strategy: .Checked, stock: 1 }) == "PASS  12 states explored\n"
+}

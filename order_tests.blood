@@ -1,0 +1,26 @@
+namespace ticket_race
+
+test "payment is accepted at the end of the window" {
+    provide { std.sys.Clock.Test } {
+        let o = Order.place()
+        std.sys.Clock.Test.advance(std.time.seconds(600))
+        o.pay()?
+    }
+}
+
+test "payment expires one second later" {
+    provide { std.sys.Clock.Test } {
+        let o = Order.place()
+        std.sys.Clock.Test.advance(std.time.seconds(601))
+        let error: Option<PaymentExpired> = try { o.pay()?; .None } catch { e => .Some(e) }
+        assert error == .Some(PaymentExpired { elapsed_seconds: 601 })
+    }
+}
+
+test "checkout reports the outcome" {
+    provide { std.sys.Clock.Test } {
+        assert checkout() == "paid within the 600s window\n"
+        std.sys.Clock.Test.set_step(std.time.seconds(700))
+        assert checkout() == "expired after 700s\n"
+    }
+}

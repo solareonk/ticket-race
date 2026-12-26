@@ -1,0 +1,25 @@
+namespace ticket_race
+
+@derive(Copy, Eq, Hash, Show)
+pub struct BoxOffice { pub left: u64, pub sold: u64 }
+
+@derive(Copy, Eq, Show)
+pub struct SoldOut {}
+
+pub fn BoxOffice.new(stock: u64) -> BoxOffice {
+    BoxOffice { left: stock, sold: 0 }
+}
+
+/// Sells based on `seen`, the count the buyer was shown earlier. Unsafe: it may be out of date.
+pub fn BoxOffice.sell_stale(mut office: BoxOffice, seen: u64) fails { SoldOut } {
+    if seen == 0 { fail SoldOut {} }
+    office.left = seen - 1
+    office.sold += 1
+}
+
+/// Sells based on the count at the moment of sale.
+pub fn BoxOffice.sell_checked(mut office: BoxOffice) fails { SoldOut } {
+    if office.left == 0 { fail SoldOut {} }
+    office.left -= 1
+    office.sold += 1
+}

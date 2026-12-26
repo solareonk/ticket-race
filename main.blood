@@ -1,0 +1,15 @@
+namespace ticket_race
+
+pub const STOCK: u64 = 1
+
+pub fn summary() -> str {
+    let out = "stock $STOCK, buyers $BUYERS\n\n"
+    out.push("stale    ${report(Race { strategy: .Stale, stock: STOCK })}\n")
+    out.push("checked  ${report(Race { strategy: .Checked, stock: STOCK })}\n")
+    out
+}
+
+pub fn main() needs { std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out(summary())?
+    std.sys.Stdio.write_out("order    ${checkout()}")?
+}

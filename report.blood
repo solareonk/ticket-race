@@ -1,0 +1,33 @@
+namespace ticket_race
+
+priv fn describe(before: State, a: Action, after: State) -> str {
+    match a {
+        .View { buyer } => "${buyer.name()} sees ${before.office.left} left",
+        .Buy { buyer } => {
+            let result = if after.phase(buyer) is .Served { "buys" } else { "is rejected" }
+            "${buyer.name()} $result (sold ${after.office.sold}, left ${after.office.left})"
+        },
+    }
+}
+
+/// One numbered line per step.
+pub fn trace(m: Race, steps: [Action]) -> str {
+    let out = ""
+    for i in 0..steps.len() {
+        let .Some(before) = m.replay(steps[0..i]) else { return out }
+        let .Some(after) = m.replay(steps[0..i + 1]) else { return out }
+        out.push("  ${i + 1}. ${describe(before, steps[i], after)}\n")
+    }
+    out
+}
+
+pub fn report(m: Race) -> str {
+    match m.explore() {
+        .Violated { id, witness: .Trace { steps, .. }, .. } => {
+            let rule = match id.kind { .Custom(name) => name.clone(), other => other.text() }
+            "FAIL  $rule\n${trace(m, steps)}"
+        },
+        .Proved { stats: .Graph { states, .. } } => "PASS  $states states explored\n",
+        _ => "INCONCLUSIVE\n",
+    }
+}
